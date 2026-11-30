@@ -11,7 +11,7 @@ inputs:
     required: false
     default: latest
   profile:
-    description: SDK profile (headless or static-x11)
+    description: Archive selection (headless selects the standard SDK, static-x11 requires X11)
     required: false
     default: headless
   sha256:
@@ -33,7 +33,7 @@ outputs:
     description: Resolved dyne/musl release tag
     value: ${{ steps.resolve.outputs.version }}
   profile:
-    description: Selected SDK profile
+    description: Requested SDK profile
     value: ${{ steps.resolve.outputs.profile }}
   sha256:
     description: Verified archive SHA-256
