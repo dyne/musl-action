@@ -11,7 +11,9 @@ inputs:
     required: false
     default: latest
   profile:
-    description: Archive selection (headless selects the standard SDK, static-x11 requires X11)
+    description: >-
+      headless selects the standard archive with whichever SDL3 drivers the release includes.
+      static-x11 requires SDL3 X11 and prefers the separate X11 archive when present.
     required: false
     default: headless
   sha256:
@@ -33,7 +35,7 @@ outputs:
     description: Resolved dyne/musl release tag
     value: ${{ steps.resolve.outputs.version }}
   profile:
-    description: Requested SDK profile
+    description: Value of the profile input (headless or static-x11)
     value: ${{ steps.resolve.outputs.profile }}
   sha256:
     description: Verified archive SHA-256

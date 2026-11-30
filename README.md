@@ -45,7 +45,7 @@ update for every toolchain release while the archive contract stays compatible.
 | ----- | ------- | ------- |
 | `target_arch` | `x86_64` | `x86_64`, `arm_64`, `arm_hf`, or `riscv_64` |
 | `version` | `latest` | Exact dyne/musl release tag or `latest` |
-| `profile` | `headless` | `headless` selects the standard SDK. `static-x11` requires SDL3 X11 support. |
+| `profile` | `headless` | Archive selector. See [SDL3 profiles](#sdl3-profiles). |
 | `sha256` | empty | Optional expected SHA-256 of the selected archive |
 | `token` | `${{ github.token }}` | Token for release API requests; use empty for anonymous requests |
 
@@ -60,13 +60,6 @@ cache hit, verifies its SHA-256 before extracting to a fresh directory under
 `RUNNER_TEMP`. The cache key includes installer schema, host, target, resolved
 tag and digest. A corrupt cache fails clearly; delete that cache and retry.
 Compilers are checked with `-dumpmachine` before publishing their paths.
-
-Unified SDK releases include X11 in the standard archives. An existing
-`profile: static-x11` request still selects a separate X11 archive when the
-requested release provides one. Otherwise, it verifies the standard archive
-from that same release and checks for X11 before exposing the installation.
-Both selections share the cache when they resolve to the same archive.
-See the [SDL3 SDK guide](https://dyne.org/musl/sdl3) for linking and locale data.
 
 Compiler binaries are added to `PATH`. `CC` and `CXX` are outputs, not global
 environment variables. **Use those outputs instead of hardcoding `/opt/dyne`**:
@@ -85,16 +78,51 @@ original cached archive, compiler binaries and libraries. This fixes static
 curl consumers failing with `cannot find -lssh2`, `-lz` or `-lcrypto` after
 relocation. Future toolchain packages normalize this metadata during preparation.
 
+## SDL3 profiles
+
+Set `SDL_PROFILE` when building the SDK from the dyne/musl source tree.
+
+| Build setting | SDL3 video drivers |
+| --- | --- |
+| `make prepare` or `make prepare SDL_PROFILE=static-x11` | X11, Linux framebuffer, offscreen, dummy |
+| `make prepare SDL_PROFILE=headless` | Linux framebuffer, offscreen, dummy |
+
+When installing a prebuilt SDK with this action, set the `profile` input.
+
+| Action input | Archive selected for the requested release |
+| --- | --- |
+| `headless` (default) | `dyne-gcc-musl-<target_arch>.tar.xz`. Releases built with the default settings above include X11 and framebuffer support in this archive. |
+| `static-x11` | `dyne-gcc-musl-<target_arch>-static-x11.tar.xz` if present (for example, in v2.12.0). Otherwise, the action uses the standard archive for the same tag and requires X11 support. |
+
+Both inputs share the verified cache when they select the same archive. The
+selected release determines which drivers are available. For example, on
+v2.12.0, use `profile: static-x11` for X11 windows. Framebuffer support arrived
+with the switch to one SDK archive per architecture.
+
+Use `SDL_VIDEO_DRIVER` at application runtime to select a driver included in
+the installed SDK.
+
+| Value | Output |
+| --- | --- |
+| `x11` | Software-rendered windows with keyboard and mouse input via an X server, such as X.Org, XWayland, or Xvfb. |
+| `fbdev` | Fullscreen software rendering to `/dev/fb0` on a Linux console with write access to the device. |
+| `offscreen` | Software rendering to an offscreen window without a display server. |
+| `dummy` | A virtual video driver with no visible output. |
+
+See the [SDL3 SDK guide](https://dyne.org/musl/sdl3) for CMake and pkg-config
+linking, X11 locale data, and framebuffer requirements.
+
 ## 🎣 Outputs
 
-The following outputs can be accessed via `${{ steps.<step-id>.outputs }}` from this action
+Read these outputs from a step with an `id`, for example
+`${{ steps.musl.outputs.CC }}`.
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |
-| `CC` | String | Path to musl-gcc |
-| `CXX` | String | Path to musl-g++ |
+| `CC` | String | Absolute path to the installed target C compiler |
+| `CXX` | String | Absolute path to the installed target C++ compiler |
 | `version` | String | Resolved dyne/musl release tag |
-| `profile` | String | Requested SDK profile |
+| `profile` | String | Value of the `profile` input (`headless` or `static-x11`). Use the release and archive selection above to determine available drivers. |
 | `sha256` | String | Verified archive SHA-256 |
 | `cache-hit` | String | `true` when the exact archive cache was restored |
 
