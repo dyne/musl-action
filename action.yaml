@@ -10,6 +10,10 @@ inputs:
     description: Exact dyne/musl release tag, or latest
     required: false
     default: latest
+  profile:
+    description: SDK profile (headless or static-x11)
+    required: false
+    default: headless
   sha256:
     description: Optional expected archive SHA-256, in addition to the release manifest
     required: false
@@ -28,6 +32,9 @@ outputs:
   version:
     description: Resolved dyne/musl release tag
     value: ${{ steps.resolve.outputs.version }}
+  profile:
+    description: Selected SDK profile
+    value: ${{ steps.resolve.outputs.profile }}
   sha256:
     description: Verified archive SHA-256
     value: ${{ steps.resolve.outputs.sha256 }}
@@ -43,6 +50,7 @@ runs:
       env:
         MUSL_TARGET: ${{ inputs.target_arch }}
         MUSL_VERSION: ${{ inputs.version }}
+        MUSL_PROFILE: ${{ inputs.profile }}
         MUSL_SHA256: ${{ inputs.sha256 }}
         MUSL_TOKEN: ${{ inputs.token }}
       run: python3 "$GITHUB_ACTION_PATH/scripts/install.py" resolve

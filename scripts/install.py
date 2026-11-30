@@ -30,6 +30,7 @@ TARGETS = {
     'riscv_64': 'riscv64-linux-musl',
 }
 SCHEMA = 1
+PROFILES = {'headless': '', 'static-x11': '-static-x11'}
 
 
 class InstallError(Exception):
@@ -93,10 +94,12 @@ def emit(values, output):
             stream.write(f'{key}={value}\n')
 
 
-def resolve(target, version, expected, runner_temp, token=''):
+def resolve(target, version, expected, runner_temp, token='', profile='headless'):
     check_host()
     if target not in TARGETS:
         raise InstallError(f'Unsupported architecture: {target}')
+    if profile not in PROFILES:
+        raise InstallError(f'Unsupported SDK profile: {profile}')
     if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}', version):
         raise InstallError('version must be an exact release tag or latest')
     if expected and not re.fullmatch(r'[0-9a-fA-F]{64}', expected):
@@ -108,19 +111,20 @@ def resolve(target, version, expected, runner_temp, token=''):
         raise InstallError('Release API returned an unsupported tag')
     if release.get('draft') or (version != 'latest' and tag != version):
         raise InstallError('Release API did not return the requested published release')
-    archive = f'dyne-gcc-musl-{target}.tar.xz'
+    variant = target + PROFILES[profile]
+    archive = f'dyne-gcc-musl-{variant}.tar.xz'
     url = asset_url(release, archive)
     manifest_url = asset_url(release, 'SHA256SUMS.txt')
     manifest = request(manifest_url, lambda response: response.read(1024 * 1024).decode('utf-8'))
     digest = checksum(manifest, archive)
     if expected and expected.lower() != digest:
         raise InstallError('Expected sha256 does not match the release manifest; nothing installed')
-    cache_key = f'musl-action-v{SCHEMA}-Linux-X64-{target}-{tag}-{digest}'
+    cache_key = f'musl-action-v{SCHEMA}-Linux-X64-{variant}-{tag}-{digest}'
     root = Path(runner_temp).resolve()
     root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix='musl-action-', dir=root))
     plan = {
-        'version': tag, 'target': target, 'tuple': TARGETS[target], 'sha256': digest,
+        'version': tag, 'target': target, 'tuple': TARGETS[target], 'profile': profile, 'sha256': digest,
         'archive': archive, 'url': url, 'cache_key': cache_key,
         'cache_dir': str(root / 'musl-action-downloads' / cache_key),
         'install_dir': str(work / 'dyne'),
@@ -210,8 +214,9 @@ def main():
             path, plan = resolve(os.environ.get('MUSL_TARGET', 'x86_64'),
                                  os.environ.get('MUSL_VERSION', 'latest'),
                                  os.environ.get('MUSL_SHA256', ''), os.environ['RUNNER_TEMP'],
-                                 os.environ.get('MUSL_TOKEN', ''))
-            emit({key: plan[key] for key in ('version', 'sha256', 'cache_key', 'cache_dir')} |
+                                 os.environ.get('MUSL_TOKEN', ''),
+                                 profile=os.environ.get('MUSL_PROFILE', 'headless'))
+            emit({key: plan[key] for key in ('version', 'profile', 'sha256', 'cache_key', 'cache_dir')} |
                  {'plan': str(path)}, os.environ['GITHUB_OUTPUT'])
             print(f'Resolved dyne/musl {plan["version"]} {plan["target"]}, SHA256 {plan["sha256"]}')
         else:
