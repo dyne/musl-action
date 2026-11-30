@@ -58,7 +58,7 @@ class Releases(unittest.TestCase):
         return stream.getvalue()
 
     def release(self):
-        names = [f'dyne-gcc-musl-{target}.tar.xz' for target in installer.TARGETS]
+        names = [f'dyne-gcc-musl-{target}.tar.xz' for target in self.archives]
         names.append('SHA256SUMS.txt')
         return {'tag_name': self.tag, 'draft': False, 'assets': [
             {'name': name, 'browser_download_url': installer.ASSET_PREFIX + self.tag + '/' + name}
@@ -79,8 +79,8 @@ class Releases(unittest.TestCase):
                 return io.BytesIO(data)
         raise AssertionError(request.full_url)
 
-    def resolve(self, target='x86_64', version='latest', expected=''):
-        return installer.resolve(target, version, expected, self.root, 'private-token')
+    def resolve(self, target='x86_64', version='latest', expected='', profile='headless'):
+        return installer.resolve(target, version, expected, self.root, 'private-token', profile=profile)
 
     def test_all_targets_install_and_export_correct_compilers(self):
         for target, triple in installer.TARGETS.items():
@@ -123,6 +123,32 @@ class Releases(unittest.TestCase):
         self.tag = 'v2.6.0'
         _, newer = self.resolve()
         self.assertEqual(len({x['cache_key'] for x in [first, other, newer]}), 3)
+
+    def test_static_x11_selects_each_target_and_has_a_separate_verified_cache(self):
+        for target in installer.TARGETS:
+            with self.subTest(target=target):
+                self.archives[target + '-static-x11'] = self.archives[target]
+                _, headless = self.resolve(target)
+                _, cold = self.resolve(target, profile='static-x11')
+                self.assertEqual(cold['archive'], f'dyne-gcc-musl-{target}-static-x11.tar.xz')
+                self.assertEqual(cold['profile'], 'static-x11')
+                self.assertEqual(cold['sha256'], headless['sha256'])
+                self.assertNotEqual(cold['cache_key'], headless['cache_key'])
+                installer.install(cold)
+                _, warm = self.resolve(target, expected=cold['sha256'], profile='static-x11')
+                installer.install(warm)
+                self.assertEqual(cold['cache_key'], warm['cache_key'])
+                self.assertEqual(sum(url.endswith(cold['archive']) for url, _ in self.calls), 1)
+
+    def test_static_x11_missing_from_a_release_fails_without_headless_fallback(self):
+        with self.assertRaisesRegex(installer.InstallError, 'x86_64-static-x11.tar.xz'):
+            self.resolve(profile='static-x11')
+        self.assertEqual(len(self.calls), 1)
+
+    def test_unknown_profile_fails_before_network_access(self):
+        with self.assertRaisesRegex(installer.InstallError, 'Unsupported SDK profile'):
+            self.resolve(profile='x11')
+        self.assertEqual(self.calls, [])
 
     def test_bad_cached_archive_fails_before_install(self):
         _, plan = self.resolve()
