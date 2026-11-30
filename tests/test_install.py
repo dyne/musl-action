@@ -64,6 +64,13 @@ class Releases(unittest.TestCase):
             {'name': name, 'browser_download_url': installer.ASSET_PREFIX + self.tag + '/' + name}
             for name in names]}
 
+    def x11_bundle(self, target):
+        triple = installer.TARGETS[target]
+        return self.bundle(triple, extra={
+            f'dyne/{triple}/lib/libX11.a': b'static archive fixture',
+            f'dyne/{triple}/lib/cmake/DyneX11/DyneX11Config.cmake': b'# X11 export',
+        })
+
     def manifest(self):
         return ''.join(f'{hashlib.sha256(data).hexdigest()}  dyne-gcc-musl-{target}.tar.xz\n'
                        for target, data in self.archives.items()).encode()
@@ -127,7 +134,7 @@ class Releases(unittest.TestCase):
     def test_static_x11_selects_each_target_and_has_a_separate_verified_cache(self):
         for target in installer.TARGETS:
             with self.subTest(target=target):
-                self.archives[target + '-static-x11'] = self.archives[target]
+                self.archives[target] = self.archives[target + '-static-x11'] = self.x11_bundle(target)
                 _, headless = self.resolve(target)
                 _, cold = self.resolve(target, profile='static-x11')
                 self.assertEqual(cold['archive'], f'dyne-gcc-musl-{target}-static-x11.tar.xz')
@@ -140,10 +147,24 @@ class Releases(unittest.TestCase):
                 self.assertEqual(cold['cache_key'], warm['cache_key'])
                 self.assertEqual(sum(url.endswith(cold['archive']) for url, _ in self.calls), 1)
 
-    def test_static_x11_missing_from_a_release_fails_without_headless_fallback(self):
-        with self.assertRaisesRegex(installer.InstallError, 'x86_64-static-x11.tar.xz'):
-            self.resolve(profile='static-x11')
-        self.assertEqual(len(self.calls), 1)
+    def test_static_x11_uses_standard_archive_and_cache_for_a_unified_release(self):
+        for target in installer.TARGETS:
+            with self.subTest(target=target):
+                self.archives[target] = self.x11_bundle(target)
+                _, standard = self.resolve(target)
+                installer.install(standard)
+                _, requested_x11 = self.resolve(target, expected=standard['sha256'], profile='static-x11')
+                self.assertEqual(requested_x11['archive'], standard['archive'])
+                self.assertEqual(requested_x11['cache_key'], standard['cache_key'])
+                self.assertEqual(requested_x11['profile'], 'static-x11')
+                installer.install(requested_x11)
+                self.assertEqual(sum(url.endswith(standard['archive']) for url, _ in self.calls), 1)
+
+    def test_static_x11_request_rejects_archive_without_support(self):
+        _, plan = self.resolve(profile='static-x11')
+        with self.assertRaisesRegex(installer.InstallError, 'does not provide SDL3 static X11'):
+            installer.install(plan)
+        self.assertFalse(Path(plan['install_dir']).exists())
 
     def test_unknown_profile_fails_before_network_access(self):
         with self.assertRaisesRegex(installer.InstallError, 'Unsupported SDK profile'):

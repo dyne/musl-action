@@ -113,6 +113,10 @@ def resolve(target, version, expected, runner_temp, token='', profile='headless'
         raise InstallError('Release API did not return the requested published release')
     variant = target + PROFILES[profile]
     archive = f'dyne-gcc-musl-{variant}.tar.xz'
+    if profile == 'static-x11' and not any(asset['name'] == archive for asset in release['assets']):
+        # Unified releases ship X11 in the standard archive for this same tag.
+        variant = target
+        archive = f'dyne-gcc-musl-{variant}.tar.xz'
     url = asset_url(release, archive)
     manifest_url = asset_url(release, 'SHA256SUMS.txt')
     manifest = request(manifest_url, lambda response: response.read(1024 * 1024).decode('utf-8'))
@@ -189,12 +193,17 @@ def install(plan):
             bundle.extractall(staging, filter='data')
         stage = staging / 'dyne'
         validate_toolchain(stage, plan['tuple'])
+        target = stage / plan['tuple']
+        if plan.get('profile') == 'static-x11':
+            for entry in ('lib/libX11.a', 'lib/cmake/DyneX11/DyneX11Config.cmake'):
+                if not (target / entry).is_file():
+                    raise InstallError(f'Release {plan["version"]} does not provide SDL3 static X11 for {plan["target"]}')
         # Older published archives contain build-host paths in curl/SSH2 metadata.
         # Normalize the verified extraction; the cached release bytes stay intact.
         spec = importlib.util.spec_from_file_location('relocate_metadata', Path(__file__).with_name('relocate-metadata.py'))
         relocator = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(relocator)
-        changed = relocator.relocate(stage / plan['tuple'])
+        changed = relocator.relocate(target)
         if changed:
             print(f'Relocated {len(changed)} package metadata files')
         stage.rename(destination)

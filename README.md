@@ -45,7 +45,7 @@ update for every toolchain release while the archive contract stays compatible.
 | ----- | ------- | ------- |
 | `target_arch` | `x86_64` | `x86_64`, `arm_64`, `arm_hf`, or `riscv_64` |
 | `version` | `latest` | Exact dyne/musl release tag or `latest` |
-| `profile` | `headless` | Use `static-x11` to select an SDK with SDL3 X11 support |
+| `profile` | `headless` | `headless` selects the standard SDK. `static-x11` requires SDL3 X11 support. |
 | `sha256` | empty | Optional expected SHA-256 of the selected archive |
 | `token` | `${{ github.token }}` | Token for release API requests; use empty for anonymous requests |
 
@@ -61,10 +61,12 @@ cache hit, verifies its SHA-256 before extracting to a fresh directory under
 tag and digest. A corrupt cache fails clearly; delete that cache and retry.
 Compilers are checked with `-dumpmachine` before publishing their paths.
 
-Select a release that includes `static-x11` assets when using that profile.
-The action verifies the profile-specific archive and uses a separate archive
-cache for it. The [SDL3 SDK guide](https://dyne.org/musl/sdl3) covers linking and
-the bundled X11 locale data.
+Unified SDK releases include X11 in the standard archives. An existing
+`profile: static-x11` request still selects a separate X11 archive when the
+requested release provides one. Otherwise, it verifies the standard archive
+from that same release and checks for X11 before exposing the installation.
+Both selections share the cache when they resolve to the same archive.
+See the [SDL3 SDK guide](https://dyne.org/musl/sdl3) for linking and locale data.
 
 Compiler binaries are added to `PATH`. `CC` and `CXX` are outputs, not global
 environment variables. **Use those outputs instead of hardcoding `/opt/dyne`**:
@@ -92,7 +94,7 @@ The following outputs can be accessed via `${{ steps.<step-id>.outputs }}` from 
 | `CC` | String | Path to musl-gcc |
 | `CXX` | String | Path to musl-g++ |
 | `version` | String | Resolved dyne/musl release tag |
-| `profile` | String | Selected SDK profile |
+| `profile` | String | Requested SDK profile |
 | `sha256` | String | Verified archive SHA-256 |
 | `cache-hit` | String | `true` when the exact archive cache was restored |
 
