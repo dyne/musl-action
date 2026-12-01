@@ -19,6 +19,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from uuid import uuid4
 
 
 API_URL = 'https://api.github.com/repos/dyne/musl/releases'
@@ -49,13 +50,18 @@ def request(url, consume, token=''):
     headers = {'User-Agent': 'dyne-musl-action'}
     if token:
         headers['Authorization'] = f'Bearer {token}'
+    request_url = url
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
+            with urllib.request.urlopen(urllib.request.Request(request_url, headers=headers), timeout=30) as response:
                 return consume(response)
         except urllib.error.HTTPError as error:
-            if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
+            expired_asset = error.code == 618 and url.startswith(ASSET_PREFIX)
+            if attempt == 2 or (not expired_asset and error.code not in (408, 429, 500, 502, 503, 504)):
                 raise InstallError(f'HTTP {error.code} fetching {url}') from error
+            if expired_asset:
+                # The public URL can redirect through a cache to an expired signed asset URL.
+                request_url = f'{url}?musl-retry={uuid4().hex}'
         except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as error:
             if attempt == 2:
                 reason = error.reason if isinstance(error, urllib.error.URLError) else error
