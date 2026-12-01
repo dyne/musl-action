@@ -124,6 +124,38 @@ class Releases(unittest.TestCase):
         self.assertNotEqual(cold['install_dir'], warm['install_dir'])
         self.assertEqual(sum(url.endswith(cold['archive']) for url, _ in self.calls), 1)
 
+    def test_expired_release_redirects_use_fresh_urls_and_verify_the_same_archive(self):
+        requests = {}
+
+        def expire_twice(request, timeout):
+            url = request.full_url
+            if url.startswith(installer.API_URL):
+                return self.fetch(request, timeout)
+            self.assertIsNone(request.get_header('Authorization'))
+            canonical = url.partition('?')[0]
+            asset_requests = requests.setdefault(canonical, [])
+            asset_requests.append(url)
+            if len(asset_requests) < 3:
+                raise urllib.error.HTTPError(url, 618, 'expired redirect', {}, None)
+            return self.fetch(installer.urllib.request.Request(canonical), timeout)
+
+        expected = hashlib.sha256(self.archives['x86_64']).hexdigest()
+        with patch.object(installer.urllib.request, 'urlopen', side_effect=expire_twice), \
+                patch.object(installer.time, 'sleep'):
+            _, plan = self.resolve(version=self.tag, expected=expected)
+            outputs = installer.install(plan)
+
+        self.assertEqual(plan['sha256'], expected)
+        self.assertTrue(Path(outputs['CC']).is_file())
+        self.assertEqual(list(requests), [
+            installer.ASSET_PREFIX + self.tag + '/SHA256SUMS.txt',
+            installer.ASSET_PREFIX + self.tag + '/dyne-gcc-musl-x86_64.tar.xz',
+        ])
+        for canonical, urls in requests.items():
+            self.assertEqual(urls[0], canonical)
+            self.assertEqual(len(set(urls)), 3)
+            self.assertTrue(all(url.startswith(canonical + '?musl-retry=') for url in urls[1:]))
+
     def test_release_and_target_changes_do_not_share_caches(self):
         _, first = self.resolve()
         _, other = self.resolve('riscv_64')
